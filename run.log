@@ -1,0 +1,31 @@
+17:32:11  INFO     264 MMV rows -> 14 batches of 20.
+17:32:13  INFO     Prompt box not visible yet - if a Google sign-in is showing,
+17:32:13  INFO     finish it in the browser window; the script waits for you.
+17:33:28  INFO     264 MMV rows -> 14 batches of 20.
+17:33:31  INFO     Prompt box not visible yet - if a Google sign-in is showing,
+17:33:31  INFO     finish it in the browser window; the script waits for you.
+17:36:19  INFO     264 MMV rows -> 14 batches of 20.
+17:36:21  INFO     Prompt box not visible yet - if a Google sign-in is showing,
+17:36:21  INFO     finish it in the browser window; the script waits for you.
+17:38:33  INFO     Prompt box not visible yet - if a Google sign-in is showing,
+17:38:33  INFO     finish it in the browser window; the script waits for you.
+17:39:25  WARNING  batch 0 (rows 1-20) attempt 1/3 failed: prompt input box not found (run: python run.py --self-test)
+17:39:25  INFO     retrying in 10s ...
+17:39:36  INFO     Prompt box not visible yet - if a Google sign-in is showing,
+17:39:36  INFO     finish it in the browser window; the script waits for you.
+17:39:47  INFO     Stopped by user (Ctrl+C). Progress is saved - just rerun the same command.
+17:43:21  INFO     264 MMV rows -> 14 batches of 20.
+17:43:23  INFO     Prompt box not visible yet - if a Google sign-in is showing,
+17:43:23  INFO     finish it in the browser window; the script waits for you.
+17:44:18  INFO     Prompt box not visible yet - if a Google sign-in is showing,
+17:44:18  INFO     finish it in the browser window; the script waits for you.
+17:45:29  INFO     batch 0 (rows 1-20) done -> 20 lines appended.
+17:45:39  INFO     Prompt box not visible yet - if a Google sign-in is showing,
+17:45:39  INFO     finish it in the browser window; the script waits for you.
+17:46:58  INFO     batch 1 (rows 21-40) done -> 20 lines appended.
+17:47:08  INFO     Prompt box not visible yet - if a Google sign-in is showing,
+17:47:08  INFO     finish it in the browser window; the script waits for you.
+17:48:26  INFO     batch 2 (rows 41-60) done -> 20 lines appended.
+17:48:33  INFO     Prompt box not visible yet - if a Google sign-in is showing,
+17:48:33  INFO     finish it in the browser window; the script waits for you.
+17:49:02  INFO     Stopped by user (Ctrl+C). Progress is saved - just rerun the same command.

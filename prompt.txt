@@ -1,0 +1,14 @@
+You are given vehicle data with columns: make, model, variant.
+For each row, look up the standard OEM battery specification and return exactly two tab-separated values per row, in this order:
+1. Battery capacity in the format "12V / XXAH" (or "XX.XX KWH" for electric vehicles where applicable)
+2. Battery/system type — one of: ELECTRIC, HYDRAULIC, MANUAL
+
+Rules:
+- Return one line per input row, in the same order as the input.
+- Do not add headers, explanations, numbering, or commentary.
+- Do not merge, skip, or add rows — output count must exactly match input count.
+- If you are not confident about a specific row, still return your best estimate rather than skipping it.
+- Output as plain tab-separated text only, no markdown table formatting, no code fences.
+
+Rows:
+{BATCH}

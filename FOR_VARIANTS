@@ -1,0 +1,342 @@
+import re
+import pandas as pd
+import clickhouse_connect
+
+from rapidfuzz import fuzz, process
+from tqdm import tqdm
+
+####################################################################################
+# CLICKHOUSE CONNECTION
+####################################################################################
+
+client = clickhouse_connect.get_client(
+    host="localhost",
+    port=5002,
+    username="vahan_retail_admin",
+    password="Ret@il938",
+    database="live_elk"
+)
+
+####################################################################################
+# LOAD ALREADY-MATCHED MAKE/MODEL DATA
+####################################################################################
+
+variants = client.query_df("""
+
+SELECT
+
+    vehicle_make,
+    vehicle_model_variant,
+    matched_manufacturer,
+    matched_model
+
+FROM pritam_cleaning.FOR_VARIANTS
+
+""")
+
+####################################################################################
+# LOAD LMV MASTER (WITH VARIANT COLUMN)
+####################################################################################
+
+master = client.query_df("""
+
+SELECT
+
+record_id,
+manufacturer,
+model,
+variant
+
+FROM vehicle_masters.lmv_master
+
+WHERE is_current=1
+
+""")
+
+####################################################################################
+# CLEANING (same word-removal list as make/model cleaning)
+####################################################################################
+
+REMOVE_WORDS = {
+
+'PETROL',
+'DIESEL',
+'CNG',
+'LPG',
+'EV',
+'ELECTRIC',
+'BS3',
+'BS4',
+'BS6',
+'BS III',
+'BS IV',
+'BS VI',
+'MANUAL',
+'AUTOMATIC',
+'AT',
+'MT',
+'AMT',
+'CVT',
+'DCT',
+'DSG',
+'4WD',
+'2WD',
+'4X4',
+'AWD',
+'FWD',
+'RWD',
+'NEW',
+'FACELIFT',
+'MY22',
+'MY23',
+'MY24',
+'MY25',
+'MY26'
+
+}
+
+####################################################################################
+
+def clean(text):
+
+    if pd.isna(text):
+        return ""
+
+    text = str(text).upper()
+
+    text = re.sub(r'[^A-Z0-9 ]',' ',text)
+
+    words=[]
+
+    for w in text.split():
+
+        if w not in REMOVE_WORDS:
+
+            words.append(w)
+
+    text=" ".join(words)
+
+    text=re.sub(r'\s+',' ',text).strip()
+
+    return text
+
+####################################################################################
+# ISOLATE VARIANT TEXT
+# Removes manufacturer + model tokens (word-level, not substring) from the
+# cleaned vehicle_model_variant string. What's left is treated as candidate
+# variant/trim text.
+#
+# KNOWN LIMITATION: this is exact word-token removal. If the model name is
+# tokenized differently between registration data and master (e.g. "XUV 700"
+# vs "XUV700", "I 20" vs "I20"), leftover fragments of the model name will
+# remain in the candidate variant text and pollute the fuzzy match. This is
+# not corrected here — sample-check output before trusting it.
+####################################################################################
+
+def isolate_variant(full_clean, manufacturer_clean, model_clean):
+
+    remove_tokens = set(manufacturer_clean.split()) | set(model_clean.split())
+
+    remaining = [w for w in full_clean.split() if w not in remove_tokens]
+
+    return " ".join(remaining).strip()
+
+####################################################################################
+# CLEAN MASTER
+####################################################################################
+
+master["manufacturer_clean"] = master.manufacturer.apply(clean)
+master["model_clean"] = master.model.apply(clean)
+master["variant_clean"] = master.variant.apply(clean)
+
+####################################################################################
+# CLEAN INPUT
+####################################################################################
+
+variants["full_clean"] = variants.vehicle_model_variant.apply(clean)
+variants["manufacturer_clean"] = variants.matched_manufacturer.apply(clean)
+variants["model_clean"] = variants.matched_model.apply(clean)
+
+variants["candidate_variant"] = variants.apply(
+
+    lambda r: isolate_variant(r.full_clean, r.manufacturer_clean, r.model_clean),
+    axis=1
+
+)
+
+####################################################################################
+# PRE-GROUP MASTER BY (MANUFACTURER, MODEL)
+# scoping the variant search to only the rows for the exact model already
+# matched, instead of scanning the whole master table
+####################################################################################
+
+master_groups = {
+
+    key: sub_df
+
+    for key, sub_df in master.groupby(["manufacturer_clean", "model_clean"])
+
+}
+
+####################################################################################
+# MATCH VARIANTS
+####################################################################################
+
+results = []
+
+print("Matching variants...")
+
+for _, row in tqdm(variants.iterrows(), total=len(variants), desc="Variants"):
+
+    # no upstream make/model match -> nothing to scope the variant search to
+    if not row.matched_manufacturer or not row.matched_model:
+
+        results.append({
+
+            "vehicle_make": row.vehicle_make,
+            "vehicle_model_variant": row.vehicle_model_variant,
+            "matched_manufacturer": row.matched_manufacturer,
+            "matched_model": row.matched_model,
+            "matched_variant": "",
+            "variant_score": 0,
+            "status": "NO_MATCH",
+            "record_id": ""
+
+        })
+
+        continue
+
+    key = (row.manufacturer_clean, row.model_clean)
+
+    subset = master_groups.get(key)
+
+    candidate = row.candidate_variant
+
+    best_score = 0
+    best_row = None
+
+    if subset is not None and candidate:
+
+        for _, m in subset.iterrows():
+
+            ts = fuzz.token_set_ratio(candidate, m.variant_clean)
+
+            pr = fuzz.partial_ratio(candidate, m.variant_clean)
+
+            tr = fuzz.token_sort_ratio(candidate, m.variant_clean)
+
+            rr = fuzz.ratio(candidate, m.variant_clean)
+
+            final = (
+
+                ts * 0.40 +
+
+                pr * 0.30 +
+
+                tr * 0.20 +
+
+                rr * 0.10
+
+            )
+
+            if final > best_score:
+
+                best_score = final
+
+                best_row = m
+
+    if best_row is None:
+
+        results.append({
+
+            "vehicle_make": row.vehicle_make,
+            "vehicle_model_variant": row.vehicle_model_variant,
+            "matched_manufacturer": row.matched_manufacturer,
+            "matched_model": row.matched_model,
+            "matched_variant": "",
+            "variant_score": 0,
+            "status": "NO_MATCH",
+            "record_id": ""
+
+        })
+
+    else:
+
+        status = "MATCH"
+
+        if best_score < 80:
+
+            status = "NO_MATCH"
+
+        elif best_score < 90:
+
+            status = "REVIEW"
+
+        results.append({
+
+            "vehicle_make": row.vehicle_make,
+            "vehicle_model_variant": row.vehicle_model_variant,
+            "matched_manufacturer": row.matched_manufacturer,
+            "matched_model": row.matched_model,
+            "matched_variant": best_row.variant,
+            "variant_score": best_score,
+            "status": status,
+            "record_id": str(best_row.record_id)
+
+        })
+
+####################################################################################
+# SAVE
+####################################################################################
+
+output = pd.DataFrame(results)
+
+####################################################################################
+# CREATE TABLE
+####################################################################################
+
+client.command("""
+
+CREATE TABLE IF NOT EXISTS pritam_cleaning.FOR_VARIANTS_CLEAN
+
+(
+
+vehicle_make String,
+
+vehicle_model_variant String,
+
+matched_manufacturer String,
+
+matched_model String,
+
+matched_variant String,
+
+variant_score Float32,
+
+status String,
+
+record_id String
+
+)
+
+ENGINE = Log
+
+""")
+
+####################################################################################
+# INSERT
+####################################################################################
+
+client.insert_df(
+
+"pritam_cleaning.FOR_VARIANTS_CLEAN",
+
+output
+
+)
+
+print(output.head())
+
+print()
+
+print(output.status.value_counts())
